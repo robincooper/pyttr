@@ -221,6 +221,14 @@ class Rec:
         for l in [l for l in r.fields if not l in self.fields]:
             res.addfield(l,r.fields[l])
         return res
- 
 
+'''
+Functions
+'''
+
+def list2reclist(L):
+    if L==[]:
+        return 'empty'
+    else:
+        return Rec({'fst': L[0], 'rst':list2reclist(L[1:])})
     

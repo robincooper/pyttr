@@ -1,3 +1,4 @@
+
 """Abstract mini grammar from ``~/oz/ttr-tool/python/src/ttrtool/grammars/``."""
 
 """Abstract mini grammar from ``ttr01/grammars/mini/minigram-abs.oz``."""

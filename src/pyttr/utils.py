@@ -148,6 +148,11 @@ def _to_latex(obj,vars,italic,anglebrackets,max_record_depth,record_depth):
             )
             for x in obj
         ])+'\\rangle'
+    elif isinstance(obj,(set,frozenset)):
+        return '\\left\\{'+ ', '.join([
+            _to_latex(x, vars, None, None, max_record_depth, record_depth)
+            for x in obj
+        ])+'\\right\\}'
     elif isinstance(obj,dict):
         return '\\left\\{\\begin{array}{rcl}\n'+'\\\\\n'.join([
             _to_latex(i[0], vars, None, None, max_record_depth, record_depth)
@@ -201,6 +206,28 @@ def substitute(obj,v,a):
 
 def example(num):
     print('\n\nExample '+str(num)+':\n')
+
+
+
+######################
+
+
+# Labelled sets
+
+
+######################
+
+
+def lset(obj):
+    if isinstance(obj,str):
+        return obj
+    elif isinstance(obj, (tuple, list)):
+        # Preserve sequence order and duplicates inside frozen record fields.
+        return tuple(lset(x) for x in obj)
+    elif hasattr(obj, 'lset'):
+        return obj.lset()
+    else:
+        raise AttributeError(f"lset not defined for {obj}")
 
 
 

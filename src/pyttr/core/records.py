@@ -1,5 +1,5 @@
 from collections import deque
-from ..utils import _show, _to_latex, show, substitute, to_latex, trace, warn
+from ..utils import _show, _to_latex, show, substitute, to_latex, trace, warn,lset 
 
 _MISSING = object()
 
@@ -112,6 +112,12 @@ class Rec:
             )
                 
         return "\\left[\\begin{array}{rcl}\n"+s+"\n\\end{array}\\right]"
+
+    def lset(self):
+        res = []
+        for i in self.fields.items():
+            res.append((lset(i[0]),lset(i[1])))
+        return frozenset(res)
         
     def addfield(self, label, value):
         if label in self.fields:

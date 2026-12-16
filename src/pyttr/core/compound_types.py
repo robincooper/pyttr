@@ -2,7 +2,8 @@
 from .type_core import TypeClass, logtype, logtype_t
 from .terms import Pred
 from .model import add_to_model
-from ..utils import show, to_latex, substitute, trace
+from ..utils import show, to_latex, substitute, trace, lset
+from .records import Rec
 
 class PTypeClassStructure:
     def show(self):
@@ -10,6 +11,18 @@ class PTypeClassStructure:
 
     def to_latex(self,vars):
         return to_latex(self.comps.pred,vars)+'('+', '.join([to_latex(x,vars) for x in self.comps.args])+')'
+
+    def lset(self):
+        r = Rec({'pred':self.comps.pred})
+        n = 0
+        for i in self.comps.args:
+            n = n+1
+            r.addfield('arg'+str(n), i)
+        return lset(r)
+
+    def labels(self):
+        return ['pred'] + [f'arg{n}' for n, _ in enumerate(self.comps.args, 1)]
+        
 
     def subst(self,v,a):
         if self == v:

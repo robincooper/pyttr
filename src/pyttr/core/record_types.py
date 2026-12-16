@@ -6,7 +6,7 @@ from .type_core import TypeClass, logtype, logtype_t
 from .type_ops import combine_dep_types, merge_dep_types, subtype_of_dep_types
 from ..utils import (
     _show, _to_latex, forall, forsome, show, substitute, to_latex, trace,
-    trace_any, warn,
+    trace_any, warn, lset
 )
 
 class RecTypeStructure:
@@ -64,6 +64,12 @@ class RecTypeStructure:
                 kvp[1], vars, None, "yes", max_record_depth, record_depth + 1
             )
         return "\\left[\\begin{array}{lcl}\n"+s+"\n\\end{array}\\right]"
+
+    def lset(self):
+        return lset(self.comps)
+
+    def labels(self):
+        return self.comps.labels()
 
     def validate(self):
         if forall(list(self.comps.items()),lambda x: CheckField(x,self)) and self.create_hypobj() is not None:

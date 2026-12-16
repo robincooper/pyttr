@@ -23,14 +23,14 @@ _STYLE = """
   .pyttr-label { text-align: left; white-space: nowrap; }
   .pyttr-op { text-align: center; }
   .pyttr-value { white-space: nowrap; }
-  .pyttr-toggle { display: inline-block; margin-right: 5px; width: 23px; height: 23px; padding: 0; vertical-align: middle; border: 1px solid #aaa; border-radius: 4px; background: #fff; color: #222; font: 15px Arial, sans-serif; cursor: pointer; }
+  .pyttr-toggle { display: inline-block; margin-right: 4px; width: 16px; height: 16px; padding: 0; vertical-align: middle; border: 1px solid #aaa; border-radius: 3px; background: #fff; color: #222; font: 12px/14px Arial, sans-serif; cursor: pointer; }
   .pyttr-toggle:hover { background: #eee; }
+  #pyttr-compound-math { position: relative; display: inline-block; }
+  .pyttr-compound-toggle { position: absolute; z-index: 1; margin: 0; }
   .pyttr-ellipsis { color: #666; }
   .pyttr-record[data-collapsed="true"] > .pyttr-fields,
   .pyttr-record[data-collapsed="true"] > .pyttr-bracket { display: none; }
   .pyttr-record[data-collapsed="false"] > .pyttr-ellipsis { display: none; }
-  [id^="pyttr-record-"] { cursor: pointer; }
-  [id^="pyttr-record-"]:hover { opacity: .7; }
 </style>
 """
 
@@ -38,7 +38,7 @@ _SCRIPT = """
 <script>
 document.addEventListener('click', function (event) {
   const button = event.target.closest('.pyttr-toggle');
-  if (!button) return;
+  if (!button || button.classList.contains('pyttr-compound-toggle')) return;
   const record = button.nextElementSibling;
   const collapsed = record.dataset.collapsed !== 'true';
   record.dataset.collapsed = String(collapsed);
@@ -96,13 +96,16 @@ def _latex(obj, *, anglebrackets=False):
     return latex
 
 
-def _math(obj, *, anglebrackets=False):
-    return '<span class="pyttr-math">\\(' + escape(_latex(obj, anglebrackets=anglebrackets)) + '\\)</span>'
+def _math(obj, *, anglebrackets=False, italic=False):
+    latex = to_latex(obj, italic=True) if italic else _latex(
+        obj, anglebrackets=anglebrackets
+    )
+    return '<span class="pyttr-math">\\(' + escape(latex) + '\\)</span>'
 
 
-def _all_records(obj):
-    """Find record values in the part of an object used by LaTeX renderers."""
-    records = []
+def _all_collapsibles(obj):
+    """Find nested records and sets represented in an object's LaTeX."""
+    collapsibles = []
     seen = set()
 
     def visit(value):
@@ -110,10 +113,12 @@ def _all_records(obj):
             return
         seen.add(id(value))
         if isinstance(value, RecTypeStructure):
-            records.append(value)
+            if value is not obj:
+                collapsibles.append(value)
             children = value.comps.values()
         elif isinstance(value, Rec):
-            records.append(value)
+            if value is not obj:
+                collapsibles.append(value)
             children = value.fields.values()
         elif isinstance(value, Possibility):
             children = (
@@ -121,6 +126,10 @@ def _all_records(obj):
             )
         elif isinstance(value, dict):
             children = value.values()
+        elif isinstance(value, (set, frozenset)):
+            if value is not obj:
+                collapsibles.append(value)
+            children = value
         elif isinstance(value, (list, tuple)):
             children = value
         else:
@@ -137,18 +146,20 @@ def _all_records(obj):
             visit(child)
 
     visit(obj)
-    return records
+    return collapsibles
 
 
-def _make_template(latex, candidates, definitions, numbers):
-    for record in sorted(candidates, key=lambda r: len(_latex(r)), reverse=True):
-        source = _latex(record)
+def _make_template(latex, candidates, definitions, kinds, numbers):
+    for value in sorted(candidates, key=lambda item: len(_latex(item)), reverse=True):
+        source = _latex(value)
         if not source:
             continue
         while source in latex:
             number = str(next(numbers))
-            nested = [child for child in _all_records(record) if child is not record]
-            definitions[number] = _make_template(source, nested, definitions, numbers)
+            kinds[number] = 'set' if isinstance(value, (set, frozenset)) else 'record'
+            definitions[number] = _make_template(
+                source, _all_collapsibles(value), definitions, kinds, numbers
+            )
             latex = latex.replace(source, '\x01' + number + '\x02', 1)
     return latex
 
@@ -160,20 +171,49 @@ _COMPOUND_SCRIPT = r"""
   const math = document.getElementById('pyttr-compound-math');
   const collapsed = new Set();
   const expand = template => template.replace(/\u0001(\d+)\u0002/g, (_, id) => {
-    const body = collapsed.has(id) ? '\\left[\\cdots\\right]' : expand(data.records[id]);
-    return '\\cssId{pyttr-record-' + id + '}{' + body + '}';
+    const isSet = data.kinds[id] === 'set';
+    const body = collapsed.has(id)
+      ? (isSet ? '\\left\\{\\cdots\\right\\}' : '\\left[\\cdots\\right]')
+      : expand(data.records[id]);
+    const marker = '\\phantom{\\rule{16px}{16px}}';
+    return isSet
+      ? '\\cssId{pyttr-set-' + id + '}{' + marker + '}' + body
+      : '\\cssId{pyttr-record-' + id + '}{' + marker + '}' + body;
   });
   const source = () => '\\(' + expand(data.root) + '\\)';
   math.textContent = source();
-  document.addEventListener('click', event => {
-    const target = event.target.closest('[id^="pyttr-record-"]');
-    if (!target || !math.contains(target)) return;
-    const id = target.id.slice('pyttr-record-'.length);
+  const placeButtons = () => {
+    const mathRect = math.getBoundingClientRect();
+    for (const marker of math.querySelectorAll('[id^="pyttr-record-"], [id^="pyttr-set-"]')) {
+      const id = marker.id.replace(/^pyttr-(?:record|set)-/, '');
+      const isSet = data.kinds[id] === 'set';
+      const bodyNode = marker.nextElementSibling;
+      if (!bodyNode) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pyttr-toggle pyttr-compound-toggle';
+      button.dataset.id = id;
+      button.textContent = collapsed.has(id) ? '+' : '−';
+      button.setAttribute('aria-expanded', String(!collapsed.has(id)));
+      button.setAttribute('aria-label', (collapsed.has(id) ? 'Expand' : 'Collapse') +
+        (isSet ? ' nested set' : ' nested record'));
+      math.appendChild(button);
+      const bodyRect = bodyNode.getBoundingClientRect();
+      button.style.left = bodyRect.left - mathRect.left - button.offsetWidth - 2 + 'px';
+      button.style.top = bodyRect.top - mathRect.top +
+        (bodyRect.height - button.offsetHeight) / 2 + 'px';
+    }
+  };
+  window.addEventListener('load', () => MathJax.startup.promise.then(placeButtons));
+  math.addEventListener('click', event => {
+    const button = event.target.closest('.pyttr-compound-toggle');
+    if (!button || !math.contains(button)) return;
+    const id = button.dataset.id;
     if (collapsed.has(id)) collapsed.delete(id);
     else collapsed.add(id);
     MathJax.typesetClear([math]);
     math.textContent = source();
-    MathJax.typesetPromise([math]);
+    MathJax.typesetPromise([math]).then(placeButtons);
   });
 })();
 </script>
@@ -182,10 +222,15 @@ _COMPOUND_SCRIPT = r"""
 
 def _compound_html(obj):
     definitions = {}
-    template = _make_template(_latex(obj), _all_records(obj), definitions, count())
+    kinds = {}
+    template = _make_template(
+        _latex(obj), _all_collapsibles(obj), definitions, kinds, count()
+    )
     if not definitions:
         return _math(obj)
-    state = json.dumps({'root': template, 'records': definitions}).replace('<', r'\u003c')
+    state = json.dumps({
+        'root': template, 'records': definitions, 'kinds': kinds,
+    }).replace('<', r'\u003c')
     return (
         '<span class="pyttr-math" id="pyttr-compound-math"></span>'
         + _COMPOUND_SCRIPT.replace('__STATE__', state)
@@ -225,13 +270,18 @@ def _record_html(obj, ancestors):
 
 
 def render_interactive_html(obj):
-    """Return HTML for a record or any object with ``to_latex``."""
+    """Return HTML for a string, record, container, or object with ``to_latex``."""
     if isinstance(obj, (Rec, RecTypeStructure)):
         content = _record_html(obj, set())
-    elif callable(getattr(obj, 'to_latex', None)):
+    elif isinstance(obj, str):
+        content = _math(obj, italic=True)
+    elif isinstance(obj, (list, set, frozenset, tuple)) or callable(getattr(obj, 'to_latex', None)):
         content = _compound_html(obj)
     else:
-        raise TypeError('Interactive display requires a record or an object with to_latex()')
+        raise TypeError(
+            'Interactive display requires a string, record, list, set, frozenset, tuple, '
+            'or an object with to_latex()'
+        )
     return (
         '<!doctype html><html><head><meta charset="utf-8">'
         + _STYLE + '</head><body><div class="pyttr-display">'
@@ -255,7 +305,8 @@ def show_interactive(obj, backend=None):
     """Show LaTeX inline in a notebook or in a Qt window.
 
     The default backend is ``'inline'`` in notebooks and ``'window'`` elsewhere.
-    Records, including those inside compound objects, can be collapsed by click.
+    Records, including those inside lists, sets, frozensets, tuples, and compound objects,
+    can be collapsed by click.
     The window backend requires PySide6.
     MathJax is loaded from a CDN by both backends.
     """

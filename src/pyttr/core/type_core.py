@@ -1,7 +1,7 @@
 """Shared type structure and semantic extension points."""
 from abc import ABC, abstractmethod
 from .records import Rec
-from ..utils import gensym, show, to_latex, trace
+from ..utils import gensym, show, to_latex, trace, lset
 
 class TypeClass(ABC):
     """Base for semantic implementations; query results are implementation-specific."""
@@ -51,6 +51,12 @@ class TypeClass(ABC):
             return self
         else:
             return T
+
+    def lset(self):
+        return self
+
+    def labels(self):
+        return []
 
     @abstractmethod
     def judge(self, a):

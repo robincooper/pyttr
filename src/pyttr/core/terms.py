@@ -1,6 +1,6 @@
 from .records import Rec
 from .type_core import TypeClass
-from ..utils import forall, gensym, show, substitute, to_latex, trace, warn
+from ..utils import forall, gensym, lset, show, substitute, to_latex, trace, warn
 
 class Pred:
     def __init__(self,name,arity):
@@ -14,6 +14,10 @@ class Pred:
     def learn_witness_fun(self,f):
         if f not in self.witness_funs:
             self.witness_funs.append(f)
+    def lset(self):
+        return self
+    def lables(self):
+        return []
 
 class Fun(object):
     def __init__(self,v,dom,body):
@@ -22,6 +26,34 @@ class Fun(object):
         self.body = body
     def show(self):
         return 'lambda ' + self.var + ':' + self.domain_type.show() + ' . ' + show(self.body)
+    def lset(self):
+        """Represent bound occurrences by paths from their binding function."""
+        from .compound_types import PTypeClassStructure
+
+        def convert(obj, path, bindings):
+            if isinstance(obj, str):
+                for var, binding_path in reversed(bindings):
+                    if obj == var:
+                        return '.'.join(path[len(binding_path):])
+                return obj
+            if isinstance(obj, Fun):
+                return frozenset((
+                    ('lambda', convert(obj.domain_type, path + ('lambda',), bindings)),
+                    ('body', convert(obj.body, path + ('body',),
+                                     bindings + ((obj.var, path),))),
+                ))
+            if isinstance(obj, Rec):
+                return frozenset((label, convert(value, path + (label,), bindings))
+                                 for label, value in obj.fields.items())
+            if isinstance(obj, PTypeClassStructure):
+                fields = [('pred', obj.comps.pred)]
+                fields.extend((f'arg{n}', arg)
+                              for n, arg in enumerate(obj.comps.args, 1))
+                return frozenset((label, convert(value, path + (label,), bindings))
+                                 for label, value in fields)
+            return lset(obj)
+
+        return convert(self, (), ())
     def to_latex(self,vars):
         vars = vars+[self.var]
         return '\\lambda ' + to_latex(self.var,vars) + ':' + to_latex(self.domain_type,vars) + '\\ .\\ ' + to_latex(self.body,vars)

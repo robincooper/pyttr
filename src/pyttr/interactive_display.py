@@ -182,8 +182,21 @@ _COMPOUND_SCRIPT = r"""
   });
   const source = () => '\\(' + expand(data.root) + '\\)';
   math.textContent = source();
-  const placeButtons = () => {
+  // Notebook outputs may be hidden when MathJax first finishes typesetting.
+  const controls = new Map();
+  const positionButtons = () => {
     const mathRect = math.getBoundingClientRect();
+    if (!mathRect.width || !mathRect.height) return;
+    for (const [button, bodyNode] of controls) {
+      const bodyRect = bodyNode.getBoundingClientRect();
+      button.style.left = bodyRect.left - mathRect.left - button.offsetWidth - 2 + 'px';
+      button.style.top = bodyRect.top - mathRect.top +
+        (bodyRect.height - button.offsetHeight) / 2 + 'px';
+    }
+  };
+  new ResizeObserver(positionButtons).observe(math);
+  const placeButtons = () => {
+    controls.clear();
     for (const marker of math.querySelectorAll('[id^="pyttr-record-"], [id^="pyttr-set-"]')) {
       const id = marker.id.replace(/^pyttr-(?:record|set)-/, '');
       const isSet = data.kinds[id] === 'set';
@@ -198,11 +211,9 @@ _COMPOUND_SCRIPT = r"""
       button.setAttribute('aria-label', (collapsed.has(id) ? 'Expand' : 'Collapse') +
         (isSet ? ' nested set' : ' nested record'));
       math.appendChild(button);
-      const bodyRect = bodyNode.getBoundingClientRect();
-      button.style.left = bodyRect.left - mathRect.left - button.offsetWidth - 2 + 'px';
-      button.style.top = bodyRect.top - mathRect.top +
-        (bodyRect.height - button.offsetHeight) / 2 + 'px';
+      controls.set(button, bodyNode);
     }
+    requestAnimationFrame(positionButtons);
   };
   window.addEventListener('load', () => MathJax.startup.promise.then(placeButtons));
   math.addEventListener('click', event => {
